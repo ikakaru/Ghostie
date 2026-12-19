@@ -122,6 +122,12 @@ def symbol(name, color):
         line((3, 8), (11.5, 14), (17, 10))
         d.ellipse((84, 0, 144, 60), fill=(0, 0, 0, 0))
         dot(19, 5, 3.5)
+    elif name == "pin":
+        line((10, 3), (21, 14), (16, 14), (11, 18), (6, 13), (10, 8), (10, 3))
+        line((8, 16), (3, 21))
+    elif name in ("fold", "expand"):
+        y = 15 if name == "fold" else 9
+        line((5, y), (12, 24 - y), (19, y))
     elif name == "back":
         line((14, 5), (7, 12), (14, 19), width=14)
     elif name == "x":

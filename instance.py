@@ -31,4 +31,6 @@ class Instance:
         return self.api.WaitForSingleObject(self.handle, 0) == 0
 
     def close(self):
-        self.api.CloseHandle(self.handle)
+        if self.handle:
+            self.api.CloseHandle(self.handle)
+            self.handle = None

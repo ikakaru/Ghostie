@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import os
@@ -55,6 +56,8 @@ class Ghostie(ctk.CTk):
         super().__init__()
         self.data = data
         self.instance = instance
+        self.demo_instance = demo
+        self.use_tray = use_tray
         self.monitor = self.tray = self.view = None
         self.events = queue.SimpleQueue()
         self.session = 0
@@ -65,18 +68,22 @@ class Ghostie(ctk.CTk):
         self.exports = set()
         self.iconbitmap(str(ASSETS / "icons/ghostie.ico"))
         self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.minsize(380, 510)
-        height = min(720, round(self.winfo_screenheight() / self._get_window_scaling()) - 95)
-        self.geometry(f"420x{max(510, height)}")
-        self.bind("<Unmap>", self.on_minimize, add="+")
-        self.bind("<MouseWheel>", lambda e: self.view.scroll.wheel(e) if self.view else None)
+        self.overrideredirect(True)
+        self.geometry("300x340")
+        self.minsize(300, 340)
+        self.maxsize(300, 340)
+        self.bind("<MouseWheel>", self.wheel)
         self.bind("<Control-f>", self._focus_search)
         self.bind("<Control-comma>", lambda _: self.settings())
         self.bind("<Control-q>", lambda _: self.quit_app())
         self.bind("<Escape>", self._escape)
         self.load_mode(demo)
-        if use_tray:
-            self.tray = TrayManager(lambda action: self.events.put(("tray", action)))
+        self.after_idle(self.place_widget)
+        self.edge = None
+        if sys.platform == "win32":
+            self.bind("<Configure>", self._shape_widget, add="+")
+            self.bind("<Map>", self._shape_widget, add="+")
+            self.after_idle(self._shape_widget)
         self.after(90, self.dispatch)
         self.after(60_000, self.maintenance)
 
@@ -124,7 +131,24 @@ class Ghostie(ctk.CTk):
     def apply_theme(self):
         self.p = THEMES[self.prefs.theme]
         ctk.set_appearance_mode("dark" if self.prefs.theme == "Midnight Ghost" else "light")
+        if self.prefs.theme == "Strawberry Milk":
+            self.p = replace(
+                self.p,
+                bg="#FFF4F6",
+                ink="#654653",
+                muted="#86636F",
+                line="#F0DDE4",
+                accent="#DFA6BB",
+                strong="#984C6B",
+            )
         self.configure(fg_color=self.p.bg)
+        if getattr(self, "edge", None):
+            self.edge.sync(self.p.bg)
+        if self.use_tray and self.prefs.tray and not self.tray:
+            self.tray = TrayManager(lambda action: self.events.put(("tray", action)))
+        elif not self.prefs.tray and self.tray:
+            self.tray.stop()
+            self.tray = None
         self.attributes("-topmost", self.prefs.topmost)
 
     def switch_demo(self):
@@ -134,6 +158,15 @@ class Ghostie(ctk.CTk):
             parent=self,
         ):
             return
+        if self.demo and self.instance and self.demo_instance:
+            live = Instance(self.data)
+            if not live.primary:
+                live.close()
+                self.quit_app()
+                return
+            self.instance.close()
+            self.instance = live
+            self.demo_instance = False
         self.invalidate()
         previous = self.db
         try:
@@ -149,13 +182,74 @@ class Ghostie(ctk.CTk):
             return
         previous.close()
 
+    def place_widget(self):
+        if sys.platform != "win32":
+            return
+        from ctypes import wintypes as w
+
+        user = ctypes.windll.user32
+        hwnd = w.HWND(user.GetParent(self.winfo_id()))
+        # WS_EX_TOOLWINDOW and no WS_EX_APPWINDOW. No Explorer parenting.
+        style = user.GetWindowLongW(hwnd, -20)
+        user.SetWindowLongW(hwnd, -20, (style | 0x80) & ~0x40000)
+        # DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE on supported Windows 11 builds.
+        border = w.DWORD(0xFFFFFFFE)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border), 4)
+        x, y = self.prefs.left, self.prefs.top
+        area = w.RECT()
+        user.SystemParametersInfoW(48, 0, ctypes.byref(area), 0)
+        width = round(300 * self._get_window_scaling())
+        # Require the draggable top edge to be accessible after monitor changes.
+        rect = w.RECT(x + 12, y + 8, x + width - 12, y + 30)
+        if not user.MonitorFromRect(ctypes.byref(rect), 0):
+            x, y = area.right - width - 24, area.top + 36
+        self.tk.call("wm", "geometry", self._w, f"+{x}+{y}")
+        if not self.prefs.topmost:
+            self.after(180, self.lower)
+
+    def _shape_widget(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        from ctypes import wintypes as w
+
+        from window_edge import WindowEdge
+
+        if self.edge is None:
+            self.edge = WindowEdge(w.HWND(ctypes.windll.user32.GetParent(self.winfo_id())))
+        self.edge.sync(self.p.bg)
+
+    def draggable(self, *parts):
+        def begin(event):
+            self.offset = event.x_root - self.winfo_x(), event.y_root - self.winfo_y()
+
+        def move(event):
+            x, y = event.x_root - self.offset[0], event.y_root - self.offset[1]
+            self.tk.call("wm", "geometry", self._w, f"+{x}+{y}")
+
+        def end(_):
+            self.prefs = replace(self.prefs, left=self.winfo_x(), top=self.winfo_y())
+            self.prefs.save(self.pref_path)
+
+        for part in parts:
+            part.bind("<Button-1>", begin, add="+")
+            part.bind("<B1-Motion>", move, add="+")
+            part.bind("<ButtonRelease-1>", end, add="+")
+
+    def wheel(self, event):
+        if self.view:
+            target = getattr(self.view, "detail", None) or self.view
+            target.scroll.wheel(event)
+
     def _focus_search(self, _):
         if isinstance(self.view, Dashboard):
+            self.view.close_detail()
             self.view.entry.focus_set()
 
     def _escape(self, _):
         if isinstance(self.view, SettingsView):
             self.back()
+        elif self.view.detail:
+            self.view.close_detail()
         elif self.view.entry.get():
             self.view.reset()
 
@@ -169,7 +263,7 @@ class Ghostie(ctk.CTk):
         self.change_page(Dashboard)
 
     def settings(self):
-        if not isinstance(self.view, SettingsView):
+        if isinstance(self.view, Dashboard):
             self.change_page(SettingsView)
 
     def save_prefs(self, prefs):
@@ -350,9 +444,36 @@ class Ghostie(ctk.CTk):
         self.bounce_job = None
         self.sync()
 
+    def show_above_desktop(self):
+        # Win+D raises Explorer's desktop over tool windows without minimizing
+        # them. Move just above that window, leaving focus and pin state alone.
+        if sys.platform != "win32" or self.hidden or self.exiting:
+            return
+        from ctypes import wintypes as w
+
+        user = ctypes.windll.user32
+        desktop = user.GetShellWindow()
+        if not desktop or desktop != user.GetForegroundWindow():
+            return
+        hwnd = user.GetParent(self.winfo_id())
+        if not hwnd or not user.IsWindowVisible(hwnd):
+            return
+        # Only intervene if the shell itself is covering our center point.
+        rect = w.RECT()
+        if not user.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return
+        center = w.POINT((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+        if user.GetAncestor(user.WindowFromPoint(center), 2) != desktop:
+            return
+        above = user.GetWindow(desktop, 3)  # GW_HWNDPREV
+        if above != hwnd and desktop == user.GetForegroundWindow():
+            # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            user.SetWindowPos(hwnd, above, 0, 0, 0, 0, 0x213)
+
     def dispatch(self):
         ping = False
         try:
+            self.show_above_desktop()
             if self.instance and self.instance.requested():
                 self.restore()
             for _ in range(100):
@@ -465,20 +586,20 @@ class Ghostie(ctk.CTk):
         self.hidden = False
         self.deiconify()
         self.lift()
+        if self.edge:
+            self.edge.sync(self.p.bg)
         self.focus_force()
         self.sync()
 
     def hide(self):
         if self.prefs.tray and self.tray and self.tray.ready.is_set():
             self.hidden = True
+            if self.edge:
+                self.edge.hide()
             self.withdraw()
             self.sync()
             return True
         return False
-
-    def on_minimize(self, event):
-        if event.widget is self and not self.exiting and self.state() == "iconic":
-            self.after_idle(lambda: self.hide() if self.state() == "iconic" else None)
 
     def on_close(self):
         if not self.hide():
@@ -488,6 +609,8 @@ class Ghostie(ctk.CTk):
         if self.exiting:
             return
         self.exiting = True
+        if self.instance:
+            self.instance.close()
         self.invalidate()
         if self.tray:
             self.tray.stop()
@@ -521,9 +644,9 @@ def main():
     )
     args = parser.parse_args()
     try:
-        instance = None if args.demo else Instance(DATA)
+        instance = Instance(DATA / "demo" if args.demo else DATA)
         try:
-            if instance is not None and not instance.primary:
+            if not instance.primary:
                 return 0
             app = Ghostie(args.demo, instance=instance)
             app.mainloop()

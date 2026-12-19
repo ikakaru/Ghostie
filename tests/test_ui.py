@@ -95,7 +95,7 @@ class GhostieTests(unittest.TestCase):
         app.invalidate()
         app.db.close()
         app.deiconify()
-        app.geometry("420x720")
+        app.geometry("300x340")
         app.load_mode(demo)
         self.pump()
         return app.view
@@ -112,16 +112,11 @@ class GhostieTests(unittest.TestCase):
         view = self.open()
         self.assertIn("Demo", app.title())
         self.assertEqual(view.total, len(main.SAMPLES))
-        for geometry in ("420x720", "380x510"):
-            app.geometry(geometry)
-            self.pump()
-            self.assertGreater(view.scroll.canvas.winfo_height(), 40)
-            for b in (view.toggle, view.add_btn, *view.tabs.values()):
-                self.assertTrue(b.winfo_ismapped(), b.cget("text"))
-            for b in (widget for widget in buttons(view) if widget.winfo_ismapped()):
-                x = b.winfo_rootx() - app.winfo_rootx()
-                self.assertGreaterEqual(x, 0)
-                self.assertLessEqual(x + b.winfo_width(), app.winfo_width() + 1)
+        self.assertTrue(app.overrideredirect())
+        self.assertTrue(app.geometry().startswith("300x340"))
+        self.assertGreater(view.scroll.canvas.winfo_height(), 100)
+        for b in (view.toggle, view.add_btn, view.star, *[t[0] for t in view.tiles.values()]):
+            self.assertTrue(b.winfo_ismapped())
         view.toggle.invoke()
         view.add_btn.invoke()
         self.assertFalse(app.active)
@@ -130,23 +125,38 @@ class GhostieTests(unittest.TestCase):
         view.add_btn.invoke()
         self.assertEqual(view.total, len(main.SAMPLES) + 1)
         self.assertEqual(app.state_name(), "ping")
-        first = next(iter(view.cards.values()))
+        record = next(iter(view.cards))
+        before = app.db.stats()[2]
+        self.pump(view.cards[record].winfo_ismapped)
+        view.cards[record]._canvas.event_generate("<Button-1>", x=4, y=5)
+        self.pump()
+        first = view.detail
+        self.assertTrue(first.record.is_read)
+        self.assertEqual(app.db.stats()[2], before - 1)
+        self.assertEqual(int(view.numbers[2].cget("text")), before - 1)
         self.click(first, first.copy)
         self.clear_clip.assert_called_once()
-        self.copy.assert_called_once_with(first.record.content)
+        self.copy.assert_called_once_with(record.content)
         self.click(first, first.favorite)
-        view.tabs["Favorites"].invoke()
+        self.click(first, first.read)
+        self.assertFalse(first.record.is_read)
+        self.click(first, first.read)
+        view.close_detail()
+        view.star.invoke()
         self.assertTrue(all(r.favorite for r in view.cards))
-        card = next(iter(view.cards.values()))
-        self.click(card, card.read)
-        view.tabs["Unread"].invoke()
-        self.assertNotIn(first.record.id, [r.id for r in view.cards])
-        view.tabs["All Pings"].invoke()
+        view.filter("Unread")
+        self.assertNotIn(record.id, [r.id for r in view.cards])
+        view.tiles["Today"][0]._canvas.event_generate("<Button-1>", x=4, y=5)
+        self.pump()
+        self.assertEqual(view.tab, "Today")
+        self.assertEqual(len(view.cards), app.db.stats()[1])
+        view.filter("All Pings")
         view.entry.insert(0, "Yuki")
         view.queue_search(None)
         self.pump(lambda: app.search == "Yuki")
         self.assertEqual([r.sender for r in view.cards], ["Yuki"])
-        card = next(iter(view.cards.values()))
+        view.open_detail(next(iter(view.cards)))
+        card = view.detail
         self.click(card, card.delete)
         self.assertTrue(view.cards)
         self.askyesno.return_value = True
@@ -157,6 +167,86 @@ class GhostieTests(unittest.TestCase):
         self.access.assert_not_called()
         self.monitor.assert_not_called()
         self.assertFalse((self.data / "mentions.db").exists())
+
+    def test_corner_layer(self):
+        import ctypes as c
+        from ctypes import wintypes as w
+        from window_edge import corners, user
+
+        self.open()
+        self.pump()
+        edge = self.app.edge
+        self.assertTrue(edge.ready)
+        self.assertTrue(user.IsWindowVisible(edge.edge))
+        self.assertTrue(any(0 < a < 255 for a in corners(300, 340, 42, "#262133")[3::4]))
+        self.app.geometry("+112+130")
+        self.pump()
+        bounds = []
+        for handle in (edge.owner, edge.edge):
+            rect = w.RECT()
+            self.assertTrue(user.GetWindowRect(handle, c.byref(rect)))
+            bounds.append(bytes(rect))
+        self.assertEqual(*bounds)
+        edge.hide()
+        self.assertFalse(user.IsWindowVisible(edge.edge))
+        self.app.restore()
+        self.pump()
+        self.assertTrue(user.IsWindowVisible(edge.edge))
+
+    def test_drag_pin_and_restore(self):
+        app = self.app
+        view = self.open()
+        view.pin.invoke()
+        self.pump()
+        self.assertTrue(app.attributes("-topmost"))
+        face = view.ghost.face._label
+        face.event_generate("<Button-1>", x=6, y=6)
+        face.event_generate("<B1-Motion>", x=-45, y=55)
+        self.pump()
+        face.event_generate("<ButtonRelease-1>", x=6, y=6)
+        self.pump()
+        saved = main.Preferences.load(app.pref_path)
+        self.assertTrue(saved.topmost)
+        self.assertEqual((saved.left, saved.top), (app.winfo_x(), app.winfo_y()))
+        app.geometry("+1+1")
+        self.pump()
+        app.place_widget()
+        self.pump()
+        self.assertEqual((saved.left, saved.top), (app.winfo_x(), app.winfo_y()))
+        view.pin.invoke()
+        self.pump()
+        self.assertFalse(app.prefs.topmost)
+
+    def test_scroll_detail_navigation(self):
+        from dataclasses import replace
+
+        app = self.app
+        view = self.open()
+        for i in range(24):
+            app.db.insert(replace(main.example(100 + i, "Test"), content="sample text " * 150))
+        view.entry.insert(0, "sample text")
+        view.do_search()
+        view.filter("Today")
+        self.pump()
+        view.scroll.canvas.yview_moveto(1)
+        self.pump(lambda: len(view.cards) == 24)
+        view.scroll.canvas.yview_moveto(0.4)
+        self.pump()
+        old_y = view.scroll.canvas.canvasy(0)
+        record = list(view.cards)[10]
+        view.open_detail(record)
+        self.pump()
+        self.assertGreater(
+            view.detail.scroll.body.winfo_height(), view.detail.scroll.canvas.winfo_height()
+        )
+        view.detail.scroll.canvas.yview_moveto(1)
+        self.pump()
+        view.close_detail()
+        self.pump()
+        self.assertAlmostEqual(view.scroll.canvas.canvasy(0), old_y, delta=1)
+        self.assertEqual(view.entry.get(), "sample text")
+        self.assertEqual(view.tab, "Today")
+        self.assertTrue(app.geometry().startswith("300x340"))
 
     def test_removed_cards_are_released(self):
         view = self.open()
@@ -180,7 +270,8 @@ class GhostieTests(unittest.TestCase):
             form.save_btn.invoke()
             self.pump()
             self.assertEqual(main.Preferences.load(app.pref_path), app.prefs)
-            self.assertEqual(app.p, palette)
+            self.assertEqual(app.p.card, palette.card)
+            self.assertEqual(app.prefs.theme, theme)
             self.assertFalse(app.view.ghost.animated)
         self.get_startup.assert_not_called()
         self.set_startup.assert_not_called()
@@ -212,9 +303,9 @@ class GhostieTests(unittest.TestCase):
         view = self.open(demo=False)
         self.pump(lambda: self.request.called)
         self.request.call_args.args[1]("DENIED", "")
-        self.pump(view.warning.winfo_ismapped)
-        self.assertTrue(view.warning.winfo_ismapped())
-        self.assertEqual(view.toggle.cget("text"), "Retry")
+        self.pump(view.status.winfo_ismapped)
+        self.assertTrue("access help" in view.status.cget("text"))
+        self.assertEqual(view.toggle.cget("state"), "normal")
         self.monitor.assert_not_called()
         view.toggle.invoke()
         self.pump(lambda: self.request.call_count == 2)
@@ -224,8 +315,8 @@ class GhostieTests(unittest.TestCase):
         self.assertTrue(accept("Discord", ""))
         self.assertFalse(accept("Browser", ""))
         status("RUNNING", "Polling")
-        self.pump(lambda: app.active and not view.warning.winfo_ismapped())
-        self.assertFalse(view.warning.winfo_ismapped())
+        self.pump(lambda: app.active and "access help" not in view.status.cget("text"))
+        self.assertFalse("access help" in view.status.cget("text"))
         toast = main.Toast("Discord", "", 1, datetime.now(timezone.utc), "Mika", "@Karu hi!")
         with ThreadPoolExecutor(max_workers=1) as worker:
             worker.submit(capture, toast).result()
@@ -260,6 +351,6 @@ class GhostieTests(unittest.TestCase):
         self.assertFalse(main.Preferences.load(path).auto_monitor)
         self.access.side_effect = OSError()
         app.view.toggle.invoke()
-        self.pump(lambda: app.status == "ERROR" and app.view.warning.winfo_ismapped())
-        self.assertTrue(app.view.warning.winfo_ismapped())
+        self.pump(lambda: app.status == "ERROR" and "access help" in app.view.status.cget("text"))
+        self.assertTrue("access help" in app.view.status.cget("text"))
         self.monitor.assert_not_called()

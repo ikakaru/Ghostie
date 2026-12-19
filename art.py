@@ -137,42 +137,12 @@ def ghost(size=256, state="awake"):
         )
     else:
         art.curve((115, 139), (118, 151, 134, 151, 138, 139), width=6)
-    if state in ("sleep", "empty", "error"):
-        if state == "empty":
-            art.path([(128, 201), (128, 177)], "#7EAD83", 7)
-            for i in range(5):
-                angle = math.tau * i / 5 - math.pi / 2
-                art.oval(128 + 13 * math.cos(angle), 178 + 13 * math.sin(angle), 10, 10, "#FF9BB9")
-            art.oval(128, 178, 8, 8, "#FFEC97")
-        art.curve(
-            (68, 191),
-            (95, 213, 125, 202, 113, 184),
-            (109, 178, 98, 177, 94, 173),
-            fill="white",
-            width=7,
-        )
-        art.curve(
-            (188, 191),
-            (161, 213, 131, 202, 143, 184),
-            (147, 178, 158, 177, 162, 173),
-            fill="white",
-            width=7,
-        )
-    else:
-        art.curve(
-            (45, 185),
-            (13, 181, 1, 148, 16, 140),
-            (28, 132, 44, 149, 53, 163),
-            fill="white",
-            width=8,
-        )
-        art.curve(
-            (210, 185),
-            (242, 181, 254, 148, 239, 140),
-            (227, 132, 211, 149, 202, 163),
-            fill="white",
-            width=8,
-        )
+    if state == "empty":
+        art.path([(128, 201), (128, 177)], "#7EAD83", 7)
+        for i in range(5):
+            angle = math.tau * i / 5 - math.pi / 2
+            art.oval(128 + 13 * math.cos(angle), 178 + 13 * math.sin(angle), 10, 10, "#FF9BB9")
+        art.oval(128, 178, 8, 8, "#FFEC97")
     # Strawberry satin bow.
     art.curve(
         (179, 43),

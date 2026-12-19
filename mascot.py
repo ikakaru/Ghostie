@@ -46,13 +46,21 @@ def confetti(p):
 
 
 class Mascot(ctk.CTkFrame):
-    def __init__(self, parent, palette, animated):
-        super().__init__(parent, width=120, height=115, fg_color=palette.bg, corner_radius=0)
+    def __init__(self, parent, palette, animated, *, plain=False):
+        super().__init__(
+            parent,
+            width=78 if plain else 120,
+            height=78 if plain else 115,
+            fg_color=palette.bg,
+            corner_radius=0,
+        )
         self.animated, self.expression = animated, "awake"
         self.start = time.monotonic()
-        self.back = ctk.CTkLabel(self, text="", image=confetti(palette), width=120, height=115)
-        self.back.place(x=0, y=0)
-        self.face = ctk.CTkLabel(self, text="", width=80, height=80)
+        self.size = 66 if plain else 80
+        if not plain:
+            self.back = ctk.CTkLabel(self, text="", image=confetti(palette), width=120, height=115)
+            self.back.place(x=0, y=0)
+        self.face = ctk.CTkLabel(self, text="", width=self.size, height=self.size)
         self.showing = None
         self._render()
         if animated:
@@ -73,8 +81,11 @@ class Mascot(ctk.CTkFrame):
             face = "blink"
         if self.showing != (face, y):
             if not self.showing or self.showing[0] != face:
-                self.face.configure(image=asset("mascot/" + face, 80))
-            self.face.place(x=20, y=y)
+                self.face.configure(image=asset("mascot/" + face, self.size))
+            self.face.place(
+                x=(78 - self.size) // 2 if self.size == 66 else 20,
+                y=y - 9 if self.size == 66 else y,
+            )
             self.showing = (face, y)
 
     def _tick(self):

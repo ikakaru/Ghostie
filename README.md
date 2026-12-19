@@ -3,9 +3,13 @@
 A small Windows companion for keeping a local copy of Discord notification previews. Ghostie has no Discord login, token, server bot, client hooks or network client. It reads Windows notifications with the access Windows grants to the current app.
 
 ![Strawberry Milk dashboard in demo mode](docs/dashboard.png)
-![Midnight Ghost in demo mode](docs/midnight.png)
+![Message detail in demo mode](docs/detail.png)
 
 ## Open Ghostie
+
+For the compact source widget, run `.\.venv\Scripts\pythonw.exe .\main.py` in the project directory. Keep this folder and its virtual environment in place for sign-in. The installed EXE retains its previous interface until rebuilt.
+
+Drag the header to move the 300 × 340 widget. Ghostie remembers its position and pin setting. The frameless Windows tool window stays out of the taskbar and Alt+Tab. It starts behind regular windows unless pinned. When Show Desktop (Win+D) covers the widget, Ghostie moves back above the desktop without taking focus. A widget hidden in the tray stays hidden.
 
 On a machine where the development package is registered, use **Start → Ghostie**. Leave the registered `dist\GhostieApp` folder in place. If Ghostie is already in the tray, opening it from Start brings it back.
 
@@ -35,10 +39,10 @@ The source filter accepts exact display names and known Windows application IDs 
 
 ## Everyday controls
 
-- Use the search box and **All Pings**, **Unread** or **Favorites** together. Search is case-insensitive and literal. The three counts always cover the whole local history. **Show more** extends the result list.
-- Click **Unread** or **Read** on a card to toggle its state. The heart toggles favorite, the overlapping squares copy the displayed message to the clipboard, and the bin removes the local record after confirmation.
+- Select the envelope for all pings, tulip for today, bow for unread or heart for favorites. Search within the filter and scroll for older pings. Counts cover the whole history.
+- Opening a ping marks it read. Scroll the message, toggle read status, favorite, copy or delete the local record. Back restores the search, filter and scroll position.
 - **Pause** ends the listener session. **Resume** begins a fresh one. Ghostie skips alerts that predate the session, including alerts from time spent paused, in demo, logged out or with Ghostie closed. Changing detection settings starts a new session when active.
-- With the tray option enabled, minimizing or closing hides the window. Click the ghost in the notification area to restore it, or right-click for pause, resume and quit. **Ctrl+Q** exits completely. If the tray is unavailable, the close button exits.
+- **Show system tray icon** is optional. Use **Quit Ghostie** in Settings or **Ctrl+Q** to exit.
 - **Ctrl+F** focuses search. **Ctrl+,** opens Settings. **Esc** clears search or goes back without saving. The settings **Save** button persists theme, display, capture, startup and retention preferences. The back arrow discards edits. Export and clear buttons act immediately after their own prompts.
 - **Start monitoring when Ghostie opens** controls the next launch. **Launch on Windows startup** is separate and off by default. The registered package uses the declared Windows startup task. Source and standalone builds use a per-user Run entry pointing to this copy. Windows can disable launch independently under Apps → Startup.
 - Choose Strawberry Milk, Lavender Dream, Matcha Cloud or Midnight Ghost. Animations, sound, always-on-top and tray behavior are independent. A sleeping or hidden window uses fewer animation updates.
@@ -51,7 +55,9 @@ SQLite records and JSON preferences are stored in plain text under your Windows 
 | --- | --- |
 | Start menu package | `%LOCALAPPDATA%\Packages\<Ghostie package family>\LocalState\data` |
 | Standalone `dist\Ghostie.exe` | `%LOCALAPPDATA%\Ghostie\data` |
-| Source | `data` beside `main.py` |
+| Source | `data` beside `main.py`, or the package data above when linked through `data/package-family.txt` |
+
+When sharing package history, back up the data before uninstalling the package. Windows may remove its local files.
 
 Each launch type has its own history. Ghostie creates `mentions.db` and `settings.json` on first live launch, plus `demo-settings.json` when needed. User records, settings and exports are excluded from source control and build inputs. The two event identifiers used for deduplication are Windows notification ID and creation time. Only new matched notifications are inserted. Dismissing the original never deletes a local record.
 

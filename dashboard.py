@@ -2,112 +2,127 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
-from tkinter import messagebox
+from tkinter import font as tkfont, messagebox
 import zlib
+import tkinter as tk
 
 import customtkinter as ctk
 
-from mascot import Mascot, MESSAGES
+from mascot import Mascot
 from utils import Scroll, asset, button, font, icon, label, wordmark
 
-TABS = ("All Pings", "Unread", "Favorites")
-PAGE = 10
+PAGE = 15
 
 
-def short(text, limit):
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-
-
-def stamp(when):
-    local = when.astimezone()
-    today = datetime.now().date()
-    prefix = (
-        "Today"
-        if local.date() == today
-        else local.strftime("%b %d" if local.year == today.year else "%d %b %Y")
-    )
-    return prefix + " · " + local.strftime("%I:%M %p").lstrip("0")
+def identity(record, size):
+    who = record.sender or record.title or record.source
+    animal = ("bunny", "cat", "bear", "chick", "frog")[zlib.crc32(who.encode()) % 5]
+    return who, asset("icons/" + animal, size)
 
 
 class PingCard(ctk.CTkFrame):
+    """Single clickable preview. All actions belong to the detail page."""
+
     def __init__(self, page, record):
-        self.page, self.record = page, record
         p = page.p
-        super().__init__(page.scroll.body, fg_color=p.card, corner_radius=19, width=1, height=1)
-        self.grid_columnconfigure(1, weight=1)
-        who = record.sender or record.title or record.source
-        avatar = ("bunny", "cat", "bear", "chick", "frog")[zlib.crc32(who.encode()) % 5]
-        ctk.CTkLabel(self, text="", image=asset("icons/" + avatar, 37), width=37, height=37).grid(
-            row=0, column=0, rowspan=2, padx=(13, 10), pady=(11, 1), sticky="n"
+        super().__init__(page.scroll.body, fg_color=p.bg, height=41, corner_radius=0)
+        self.record = record
+        who, avatar = identity(record, 28)
+        ctk.CTkLabel(self, image=avatar, text="", width=28).place(x=1, y=5)
+        name = page.fit(who, page.name_font, 159)
+        label(self, name, p.ink, 12, True).place(x=37, y=1)
+        body = page.fit(record.content or record.server or record.source, page.preview_font, 218)
+        label(self, body, p.muted, 11).place(x=37, y=18)
+        when = record.created.astimezone()
+        stamp = when.strftime("%H:%M" if when.date() == datetime.now().date() else "%b %d")
+        label(self, stamp, p.muted, 10).place(relx=1, x=-4, y=2, anchor="ne")
+        if not record.is_read:
+            ctk.CTkFrame(self, width=6, height=6, corner_radius=3, fg_color=p.accent).place(
+                relx=1, x=-48, y=7
+            )
+        ctk.CTkFrame(self, height=1, fg_color=p.line, corner_radius=0).place(y=40, relwidth=1)
+        for part in [self, *self.winfo_children()]:
+            part.configure(cursor="hand2")
+            part.bind("<Button-1>", lambda _: page.open_detail(record), add="+")
+
+
+class Detail(ctk.CTkFrame):
+    def __init__(self, page, record):
+        p = page.p
+        super().__init__(page, fg_color=p.bg, corner_radius=0)
+        self.page, self.record = page, record
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=10, pady=(9, 5))
+        button(bar, p, "", page.close_detail, image=icon("back", p.ink), tip="back").pack(
+            side="left"
         )
-        label(self, who, p.ink, 14, True, anchor="w", justify="left", wraplength=176, width=1).grid(
-            row=0, column=1, sticky="ew", pady=(10, 0)
+        self.feedback = label(bar, "", p.strong, 12, True)
+        self.feedback.pack(side="left", padx=5)
+        page.app.draggable(bar, self.feedback)
+        for glyph, action, tip in [
+            ("trash", self.delete, "delete local copy"),
+            ("copy", self.copy, "copy message"),
+            ("heart", self.favorite, "toggle favorite"),
+        ]:
+            b = button(bar, p, "", action, image=icon(glyph, p.ink), tip=tip, width=32)
+            b.pack(side="right")
+            if glyph == "heart":
+                self.heart = b
+
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.pack(side="bottom", fill="x", padx=15, pady=12)
+        label(footer, "Captured \u00b7 " + record.classification, p.muted, 12).pack(side="left")
+        self.read_btn = button(footer, p, "read", self.read, bg=p.selected, width=78, height=27)
+        self.read_btn.pack(side="right")
+        self.scroll = Scroll(self, p, page.app.prefs.animations)
+        self.scroll.pack(fill="both", expand=True, padx=(15, 6))
+        body = self.scroll.body
+        who, avatar = identity(record, 40)
+        head = ctk.CTkFrame(body, fg_color="transparent")
+        head.pack(fill="x", pady=(4, 6))
+        ctk.CTkLabel(head, text="", image=avatar, width=40).pack(side="left", padx=(0, 10))
+        label(head, who, p.ink, 16, True, wraplength=204, justify="left").pack(anchor="w")
+        meta = "  \u00b7  ".join(
+            x for x in (record.server, "#" + record.channel if record.channel else None) if x
         )
-        label(self, stamp(record.created), p.muted, 11).grid(
-            row=0, column=2, sticky="ne", padx=(5, 14), pady=(12, 0)
-        )
-        meta = "  ·  ".join(
-            v for v in [record.server, "#" + record.channel if record.channel else None] if v
+        label(head, meta or record.source, p.muted, 12, wraplength=204, justify="left").pack(
+            anchor="w"
         )
         label(
-            self,
-            meta or record.source,
-            p.muted,
-            12,
-            anchor="w",
-            width=1,
+            body, record.created.astimezone().strftime("%b %d, %Y  \u00b7  %H:%M:%S"), p.muted, 12
+        ).pack(anchor="w", pady=4)
+        ctk.CTkFrame(body, height=1, fg_color=p.line).pack(fill="x", pady=8)
+        label(
+            body,
+            record.content or "No message preview available.",
+            p.ink,
+            14,
+            wraplength=253,
             justify="left",
-            wraplength=256,
-        ).grid(row=1, column=1, columnspan=2, sticky="ew", padx=(0, 14))
-        self.body = label(
-            self, record.content, p.ink, 14, anchor="w", justify="left", wraplength=310, width=1
-        )
-        self.body.grid(row=2, column=0, columnspan=3, sticky="ew", padx=16, pady=(7, 6))
-        self.last_width = 0
-        self.bind("<Configure>", self._fit, add="+")
-        row = ctk.CTkFrame(self, fg_color="transparent", height=1)
-        row.grid(row=3, column=0, columnspan=3, sticky="ew", padx=(12, 10), pady=(0, 8))
-        button(
-            row,
-            p,
-            "Read" if record.is_read else "●  Unread",
-            self.read,
-            color=p.muted if record.is_read else p.strong,
-            bg=p.bg if record.is_read else p.hover,
-            width=60 if record.is_read else 74,
-            height=24,
-            size=11,
-            tip="Mark unread" if record.is_read else "Mark as read",
-        ).pack(side="left")
-        label(row, "Captured · " + record.classification, p.muted, 11).pack(side="left", padx=8)
-        for glyph, action, tip in [
-            ("trash", self.delete, "Delete local copy"),
-            ("copy", self.copy, "Copy message"),
-            (
-                "loved" if record.favorite else "heart",
-                self.favorite,
-                "Unfavorite" if record.favorite else "Favorite",
-            ),
-        ]:
-            color = p.accent if glyph in ("heart", "loved") else p.muted
-            button(
-                row, p, "", action, image=icon(glyph, color, 18), width=30, height=28, tip=tip
-            ).pack(side="right", padx=1)
+            anchor="w",
+        ).pack(fill="x", pady=5)
+        self.sync()
 
-    def _fit(self, event):
-        width = round(event.width / self._get_widget_scaling()) - 34
-        if width > 120 and abs(width - self.last_width) > 2:
-            self.last_width = width
-            self.body.configure(wraplength=width)
+    def sync(self):
+        p = self.page.p
+        self.feedback.configure(
+            text="copied!" if self.page.app.flash.startswith("Copied") else "little ping"
+        )
+        self.read_btn.configure(text="read" if self.record.is_read else "unread")
+        self.heart.configure(image=icon("loved" if self.record.favorite else "heart", p.strong, 18))
 
     def favorite(self):
         self.page.app.db.set_favorite(self.record.id, not self.record.favorite)
-        self.page.refresh()
+        self.record = replace(self.record, favorite=not self.record.favorite)
+        self.sync()
 
     def read(self):
         self.page.app.db.set_read(self.record.id, not self.record.is_read)
-        self.page.refresh()
+        self.record = replace(self.record, is_read=not self.record.is_read)
+        self.page.update_counts()
+        self.sync()
 
     def copy(self):
         app = self.page.app
@@ -122,7 +137,7 @@ class PingCard(ctk.CTkFrame):
             parent=self.page.app,
         ):
             self.page.app.db.delete(self.record.id)
-            self.page.refresh()
+            self.page.close_detail()
 
 
 class Dashboard(ctk.CTkFrame):
@@ -131,151 +146,197 @@ class Dashboard(ctk.CTkFrame):
         p = self.p
         super().__init__(app, fg_color=p.bg, corner_radius=0)
         self.tab = app.tab
-        self.search_job = None
-        self.cards = {}
-        self.end = None
-        self.total = 0
+        self.search_job = self.detail = self.end = None
+        self.cards, self.numbers = {}, []
+        self.name_font = tkfont.Font(self, family="Segoe UI", size=-12, weight="bold")
+        self.preview_font = tkfont.Font(self, family="Segoe UI", size=-11)
         self.header()
-        self.greeting()
         self.stats_bar()
         self.filters()
-        self.warning = ctk.CTkFrame(self, fg_color=p.hover, corner_radius=14)
-        self.reason = label(
-            self.warning, "", p.strong, 12, anchor="w", justify="left", wraplength=260
-        )
-        self.reason.pack(side="left", padx=12, pady=8)
-        button(self.warning, p, "Help", app.help_access, bg=p.card, width=58, height=27).pack(
-            side="right", padx=10
-        )
         self.scroll = Scroll(self, p, app.prefs.animations)
-        self.scroll.pack(fill="both", expand=True, padx=(17, 6))
+        self.scroll.pack(fill="both", expand=True, padx=(13, 7), pady=(4, 17))
         self.scroll.body.grid_columnconfigure(0, weight=1)
+        self.scroll.canvas.configure(yscrollcommand=self.scrolled)
+        self.has_more = self.loading = False
         self.refresh()
 
     def header(self):
         app, p = self.app, self.p
-        if app.demo:
-            strip = ctk.CTkFrame(self, fg_color=p.lilac, corner_radius=0, height=34)
-            strip.pack(fill="x")
-            label(strip, "DEMO  •  Sample pings", p.ink, 12, True).pack(
-                side="left", padx=(18, 5), pady=6
-            )
-            button(strip, p, "Exit demo", app.switch_demo, width=77, height=24, size=12).pack(
-                side="right", padx=(4, 12)
-            )
-            self.add_btn = button(
-                strip, p, "+ Ping", app.sample, bg=p.card, width=70, height=24, size=12
-            )
-            self.add_btn.pack(side="right")
-        bar = ctk.CTkFrame(self, fg_color="transparent")
-        bar.pack(fill="x", padx=19, pady=(13, 0))
-        bar.grid_columnconfigure(0, weight=1)
+        bar = ctk.CTkFrame(self, fg_color="transparent", height=39)
+        bar.pack(fill="x")
         logo = wordmark(p.ink, p.accent)
-        ctk.CTkLabel(bar, text="", image=logo, height=36).grid(row=0, column=0, sticky="w")
-        label(bar, "little ghost, big memory.", p.muted, 12, True).grid(
-            row=1, column=0, sticky="w", padx=(2, 0)
-        )
-        self.toggle = button(bar, p, "Pause", app.toggle, bg=p.card, width=88, height=34, size=12)
-        self.toggle.grid(row=0, column=1, rowspan=2, padx=(0, 9))
-        button(
-            bar,
-            p,
-            "",
-            app.settings,
-            image=icon("gear", p.ink, 20),
-            bg=p.card,
-            width=36,
-            height=36,
-            tip="Settings",
-        ).grid(row=0, column=2, rowspan=2)
+        logo.configure(size=(110, round(110 * logo.cget("size")[1] / logo.cget("size")[0])))
+        brand = ctk.CTkLabel(bar, text="", image=logo, height=26)
+        brand.place(x=21, y=11)
 
-    def greeting(self):
-        app, p = self.app, self.p
-        hero = ctk.CTkFrame(self, fg_color="transparent")
-        hero.pack(fill="x", padx=(12, 19), pady=(2, 6))
-        hero.grid_columnconfigure(1, weight=1)
-        self.ghost = Mascot(hero, p, app.prefs.animations)
-        self.ghost.grid(row=0, column=0)
-        bubble = ctk.CTkFrame(hero, fg_color=p.card, corner_radius=21, width=1)
-        bubble.grid(row=0, column=1, sticky="ew", padx=(4, 0))
-        label(bubble, f"Hello, {short(app.prefs.name, 16)}!", p.ink, 17, True, anchor="w").pack(
-            anchor="w", padx=16, pady=(9, 0)
+        def control(x, glyph, command, tip):
+            b = button(
+                bar, p, "", command, image=icon(glyph, p.ink, 16), width=26, height=26, tip=tip
+            )
+            b.place(x=x - 7, y=10)
+            return b
+
+        self.pin = control(208, "pin", self.toggle_pin, "always on top")
+        self.pin.configure(fg_color=p.selected if app.prefs.topmost else "transparent")
+        self.toggle = control(236, "pause", app.toggle, "pause / resume")
+        control(264, "gear", app.settings, "settings")
+        if app.demo:
+            self.add_btn = button(bar, p, "demo +", app.sample, size=11, height=22, color=p.strong)
+            self.add_btn.place(x=137, y=8)
+        hero = ctk.CTkFrame(self, fg_color="transparent", height=76)
+        hero.pack(fill="x")
+        self.ghost = Mascot(hero, p, app.prefs.animations, plain=True)
+        self.ghost.place(x=14, y=0)
+        bubble = ctk.CTkFrame(hero, fg_color=p.card, corner_radius=15, width=183, height=54)
+        bubble.place(x=100, y=11)
+        tail = tk.Canvas(hero, width=11, height=14, highlightthickness=0, bg=p.bg)
+        tail.create_polygon(0, 9, 11, 0, 11, 14, fill=p.card)
+        tail.place(x=90, y=34)
+        self.hello = label(
+            bubble, "hello, " + self.fit(app.prefs.name, self.name_font, 102) + "!", p.ink, 13, True
         )
-        self.greeting_text = label(
-            bubble, "", p.ink, 13, justify="left", anchor="w", wraplength=200
+        self.hello.place(x=13, y=7)
+        self.status = label(bubble, "", p.muted, 12)
+        self.status.place(x=13, y=27)
+        self.status.bind(
+            "<Button-1>", lambda _: app.help_access() if app.state_name() == "error" else None
         )
-        self.greeting_text.pack(anchor="w", padx=16, pady=(1, 3))
-        self.status_label = label(bubble, "", p.green, 12, True, anchor="w")
-        self.status_label.pack(anchor="w", padx=16, pady=(0, 10))
+        app.draggable(bar, brand, hero, self.ghost, self.ghost.face, bubble, self.hello)
+
+    def toggle_pin(self):
+        prefs = replace(self.app.prefs, topmost=not self.app.prefs.topmost)
+        prefs.save(self.app.pref_path)
+        self.app.prefs = prefs
+        self.app.attributes("-topmost", prefs.topmost)
+        self.pin.configure(fg_color=self.p.selected if prefs.topmost else "transparent")
+
+    @staticmethod
+    def fit(value, face, width):
+        value = " ".join(value.split())
+        if face.measure(value) <= width:
+            return value
+        n = min(len(value), width)
+        while n and face.measure(value[:n] + "…") > width:
+            n -= 1
+        return value[:n].rstrip() + "…"
 
     def stats_bar(self):
         p = self.p
-        area = ctk.CTkFrame(self, fg_color="transparent")
-        area.pack(fill="x", padx=14)
-        self.numbers = []
-        for n, (title, symbol, bg) in enumerate(
+        bar = ctk.CTkFrame(self, fg_color="transparent", height=54)
+        bar.pack(fill="x", padx=12, pady=(2, 6))
+        self.tiles = {}
+        for i, (key, title, glyph, bg) in enumerate(
             [
-                ("Total Pings", "letter", p.pink),
-                ("Today's Pings", "tulip", p.mint),
-                ("Unread Pings", "bow", p.lilac),
+                ("All Pings", "total pings", "letter", p.pink),
+                ("Today", "today's pings", "tulip", p.mint),
+                ("Unread", "unread pings", "bow", p.lilac),
             ]
         ):
-            area.grid_columnconfigure(n, weight=1, uniform="stat")
-            card = ctk.CTkFrame(area, fg_color=bg, corner_radius=17)
-            card.grid(row=0, column=n, sticky="ew", padx=4)
-            center = ctk.CTkFrame(card, fg_color="transparent")
-            center.pack(pady=(8, 1))
-            ctk.CTkLabel(
-                center, text="", image=asset("icons/" + symbol, 28), width=28, height=28
-            ).pack(side="left", padx=(0, 7))
-            number = label(center, "0", p.ink, 21, True)
-            number.pack(side="left")
+            x = i * 94
+            tile = ctk.CTkFrame(
+                bar,
+                width=88,
+                height=54,
+                fg_color=bg,
+                corner_radius=15,
+                border_width=1,
+                border_color=bg,
+            )
+            tile.place(x=x, y=0)
+            self.tiles[key] = (tile, bg)
+            number = label(
+                tile,
+                "0",
+                p.ink,
+                16,
+                True,
+                image=asset("icons/" + glyph, 22),
+                compound="left",
+                height=24,
+            )
+            number.place(relx=0.5, y=4, anchor="n")
             self.numbers.append(number)
-            label(card, title, p.ink, 12, True).pack(pady=(0, 9))
+            label(tile, title, p.ink, 11).place(relx=0.5, y=30, anchor="n")
+            for part in [tile, *tile.winfo_children()]:
+                part.configure(cursor="hand2")
+                part.bind("<Button-1>", lambda _, k=key: self.filter(k), add="+")
 
     def filters(self):
         p = self.p
-        search = ctk.CTkFrame(self, fg_color=p.card, corner_radius=18, height=38)
-        search.pack(fill="x", padx=18, pady=(13, 8))
-        ctk.CTkLabel(search, text="", image=icon("search", p.muted, 18), width=20, height=20).pack(
-            side="left", padx=(13, 4), pady=8
+        row = ctk.CTkFrame(self, fg_color="transparent", height=29)
+        row.pack(fill="x", padx=12)
+        self.star = button(
+            row,
+            p,
+            "",
+            lambda: self.filter("All Pings" if self.tab == "Favorites" else "Favorites"),
+            width=30,
+            height=28,
+            image=icon("heart", p.strong),
+            tip="favorites",
+        )
+        self.star.pack(side="right", padx=(5, 0))
+        search = ctk.CTkFrame(row, fg_color=p.card, corner_radius=12)
+        search.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(search, text="", image=icon("search", p.muted, 14), width=15, height=28).pack(
+            side="left", padx=(9, 2)
         )
         self.entry = ctk.CTkEntry(
             search,
-            placeholder_text="Search your pings…",
+            placeholder_text="search pings",
             fg_color=p.card,
             text_color=p.ink,
             placeholder_text_color=p.muted,
             border_width=0,
-            height=30,
-            corner_radius=0,
-            font=font(13),
+            height=24,
+            width=120,
+            font=font(12),
         )
         self.reset_btn = button(
-            search, p, "", self.reset, image=icon("x", p.muted, 15), width=26, height=26
+            search, p, "", self.reset, image=icon("x", p.muted, 13), width=23, height=23
         )
-        self.entry.pack(side="left", fill="x", expand=True, padx=(2, 12))
+        self.entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
         if self.app.search:
             self.entry.insert(0, self.app.search)
-            self.reset_btn.pack(side="right", padx=(0, 7))
-        self.entry.bind("<KeyRelease>", self.queue_search)
-        self.entry.bind("<<Paste>>", self.queue_search)
-        self.entry.bind("<<Cut>>", self.queue_search)
-        tabs = ctk.CTkFrame(self, fg_color="transparent")
-        tabs.pack(fill="x", padx=18, pady=(0, 9))
-        self.tabs = {}
-        for n, (text, glyph) in enumerate(zip(TABS, ("mail", "unread", "heart"))):
-            tabs.grid_columnconfigure(n, weight=1, uniform="tab")
-            self.tabs[text] = b = button(
-                tabs,
-                p,
-                text,
-                lambda t=text: self.filter(t),
-                image=icon(glyph, p.ink, 16),
-                size=13,
-                height=32,
-            )
-            b.grid(row=0, column=n, sticky="ew")
+            self.reset_btn.pack(side="right", padx=(0, 3))
+        for event in ("<KeyRelease>", "<<Paste>>", "<<Cut>>"):
+            self.entry.bind(event, self.queue_search)
+
+    def open_detail(self, record):
+        if self.detail:
+            return
+        if self.search_job:
+            self.after_cancel(self.search_job)
+            self.do_search()
+        self.scroll.pending = 0
+        self.saved_y = self.scroll.canvas.canvasy(0)
+        if not record.is_read:
+            self.app.db.set_read(record.id, True)
+            record = replace(record, is_read=True)
+            self.update_counts()
+        self.detail = Detail(self, record)
+        self.detail.place(x=0, y=0, relwidth=1, relheight=1)
+        self.detail.lift()
+        self.detail.focus_set()
+
+    def close_detail(self):
+        if self.detail:
+            self.detail.destroy()
+            self.detail = None
+            self.refresh()
+            self.update_idletasks()
+            self.scroll.canvas.yview_moveto(self.saved_y / max(1, self.scroll.body.winfo_height()))
+
+    def scrolled(self, low, high):
+        self.scroll._position(low, high)
+        if self.has_more and not self.loading and float(high) > 0.94 and float(low) > 0:
+            self.loading = True
+            self.after_idle(self.load_next)
+
+    def load_next(self):
+        if self.has_more and not self.detail:
+            self.more()
+        self.loading = False
 
     def queue_search(self, _):
         if self.search_job:
@@ -286,7 +347,7 @@ class Dashboard(ctk.CTkFrame):
         self.search_job = None
         self.app.search = self.entry.get().strip()
         if self.entry.get():
-            self.reset_btn.pack(side="right", padx=(0, 7))
+            self.reset_btn.pack(side="right", padx=(0, 3))
         else:
             self.reset_btn.pack_forget()
         self.filter(self.tab)
@@ -309,50 +370,46 @@ class Dashboard(ctk.CTkFrame):
     def sync(self):
         app, p = self.app, self.p
         state = app.state_name()
-        self.ghost.set("empty" if not self.total and state == "awake" else state)
-        active = app.active
+        self.ghost.set(state)
+        msg = {
+            "awake": "ghostie is awake",
+            "sleep": "ghostie is sleepy",
+            "ping": "caught a little ping!",
+            "error": "tap for access help",
+        }[state]
         busy = app.status == "CHECKING"
-        error = state == "error"
-        if app.demo:
-            self.add_btn.configure(state="normal" if active else "disabled")
+        self.status.configure(
+            text=app.flash.lower() or ("checking access..." if busy else msg),
+            cursor="hand2" if state == "error" else "",
+        )
         self.toggle.configure(
-            text="Wait…" if busy else "Pause" if active else "Retry" if error else "Resume",
+            image=icon("pause" if app.active else "play", p.ink, 15),
             state="disabled" if busy else "normal",
-            image=icon("pause" if active else "play", p.ink, 14),
         )
-        text = "I'm watching over your\npings for you!"
-        if not active:
-            text = (
-                "Checking notification access…"
-                if busy
-                else "I can’t watch for new pings yet."
-                if error
-                else "Your saved pings are here when you need them."
+        if app.demo:
+            self.add_btn.configure(state="normal" if app.active else "disabled")
+        if self.detail:
+            self.detail.sync()
+
+    def update_counts(self):
+        stats = self.app.db.stats()
+        self.total = stats[0]
+        for label_widget, count in zip(self.numbers, stats):
+            label_widget.configure(
+                text=" " + str(count), font=font(16 if count < 1000 else 12, True)
             )
-        elif app.demo:
-            text = "I'm watching over your\nsample pings!"
-        self.greeting_text.configure(text=text)
-        self.status_label.configure(
-            text=app.flash or MESSAGES[state],
-            text_color=p.strong if error or app.flash else p.green if active else p.muted,
-        )
-        if error:
-            self.reason.configure(text=app.access_info())
-            self.warning.pack(fill="x", padx=18, pady=(0, 9), before=self.scroll)
-        else:
-            self.warning.pack_forget()
 
     def refresh(self):
         app, p = self.app, self.p
-        stats = app.db.stats()
-        self.total = stats[0]
-        for widget, count in zip(self.numbers, stats):
-            widget.configure(text=str(count), font=font(21 if count < 10000 else 14, True))
-        for name, btn in self.tabs.items():
-            btn.configure(
-                fg_color=p.selected if name == self.tab else "transparent",
-                text_color=p.strong if name == self.tab else p.ink,
-            )
+        self.update_counts()
+        if self.detail:
+            self.sync()
+            return
+        for name, (tile, bg) in self.tiles.items():
+            tile.configure(border_color=p.line if self.tab == name else bg)
+        self.star.configure(
+            image=icon("loved" if self.tab == "Favorites" else "heart", p.strong, 17)
+        )
         records = app.db.list(app.search, self.tab, app.limit + 1)
         if self.end:
             self.end.destroy()
@@ -361,46 +418,30 @@ class Dashboard(ctk.CTkFrame):
         kept = {}
         for n, record in enumerate(records[: app.limit]):
             card = self.cards.pop(record, None) or PingCard(self, record)
-            card.grid(row=n, column=0, sticky="ew", padx=(1, 4), pady=(0, 10))
+            card.grid(row=n, column=0, sticky="ew", padx=(1, 4), pady=0)
             kept[record] = card
         for card in self.cards.values():
             card.destroy()
         self.cards = kept
         if not records:
             self.empty()
-        elif len(records) > app.limit:
-            self.end = button(self.scroll.body, p, "Show more", self.more, bg=p.card, height=34)
-            self.end.grid(row=app.limit, column=0, pady=(2, 14))
+        self.has_more = len(records) > app.limit
         self.sync()
 
     def empty(self):
-        app, p = self.app, self.p
-        self.end = panel = ctk.CTkFrame(self.scroll.body, fg_color=p.card, corner_radius=20)
-        panel.grid(row=0, column=0, sticky="ew", padx=(1, 4), pady=(0, 10))
-        ctk.CTkLabel(panel, text="", image=asset("icons/letter", 50), height=50).pack(pady=(18, 6))
-        if app.search:
-            title, body = "No matching pings", "Try another name, channel, or word."
-        elif self.tab == "Favorites":
-            title, body = "A place for your favorites", "Tap the heart on a ping to keep it here."
-        elif self.tab == "Unread":
-            title, body = "All caught up!", "You have no unread pings."
-        else:
-            title = MESSAGES["empty"]
-            body = (
-                "Add a sample with + Ping."
-                if app.demo
-                else "New matching Discord notifications will appear here. Only visible Windows alerts can be captured."
-            )
-        label(panel, title, p.ink, 15, True).pack()
-        label(panel, body, p.muted, 13, wraplength=290, justify="center").pack(pady=(5, 15))
-        if not app.demo and not self.total:
-            button(
-                panel,
-                p,
-                "Try demo mode",
-                app.switch_demo,
-                bg=p.hover,
-                color=p.strong,
-                width=139,
-                height=32,
-            ).pack(pady=(0, 19))
+        p = self.p
+        self.end = ctk.CTkFrame(self.scroll.body, fg_color="transparent")
+        self.end.grid(row=0, column=0, sticky="ew", pady=12)
+        text = (
+            "no matching pings"
+            if self.app.search
+            else {
+                "All Pings": "no pings yet. it's peaceful here.",
+                "Today": "no pings today",
+                "Unread": "all caught up!",
+                "Favorites": "no favorites yet",
+            }[self.tab]
+        )
+        label(self.end, text, p.muted, 13).pack(pady=8)
+        if not self.app.demo and not self.total:
+            button(self.end, p, "Try demo mode", self.app.switch_demo, bg=p.hover).pack()

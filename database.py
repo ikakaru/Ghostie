@@ -106,8 +106,13 @@ class Database:
     def list(
         self, search: str = "", tab: str = "All Pings", limit: int = 20, offset: int = 0
     ) -> list[Mention]:
-        sql = "SELECT * FROM mentions WHERE " + _FILTERS[tab]
         params = []
+        if tab == "Today":
+            start = datetime.combine(date.today(), time.min)
+            sql = "SELECT * FROM mentions WHERE created>=? AND created<?"
+            params.extend((_stamp(start), _stamp(start + timedelta(days=1))))
+        else:
+            sql = "SELECT * FROM mentions WHERE " + _FILTERS[tab]
         if search.strip():
             # Metadata is parsed from title. instr keeps % and _ literal.
             sql += " AND instr(fold(title || char(10) || content), ?) > 0"

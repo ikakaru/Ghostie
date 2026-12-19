@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 import json
 from pathlib import Path
 import tempfile
@@ -33,6 +33,8 @@ class Preferences:
     sound: bool = False
     animations: bool = True
     topmost: bool = False
+    left: int = -100000
+    top: int = -100000
     retention: str = "Forever"
     theme: str = "Strawberry Milk"
 
@@ -93,7 +95,9 @@ class SettingsView(ctk.CTkFrame):
             height=34,
             tip="Back without saving",
         ).pack(side="left")
-        label(head, "Settings ♡", p.ink, 21, True).pack(side="left", padx=12)
+        heading = label(head, "Settings ♡", p.ink, 18, True)
+        app.draggable(head, heading)
+        heading.pack(side="left", padx=12)
         self.save_btn = button(
             head, p, "Save", self.save, bg=p.selected, color=p.strong, width=76, height=34
         )
@@ -112,10 +116,10 @@ class SettingsView(ctk.CTkFrame):
         self.access = self.note("")
         if not app.demo:
             row = self.row()
-            button(row, p, "Check access", app.check_now, bg=p.selected, width=126).pack(
+            button(row, p, "Check access", app.check_now, bg=p.selected, width=108).pack(
                 side="left"
             )
-            button(row, p, "Windows privacy", app.privacy, bg=p.hover, width=140).pack(side="right")
+            button(row, p, "Windows privacy", app.privacy, bg=p.hover, width=116).pack(side="right")
         self.options("source", "Source", SOURCES)
         self.options("mode", "Capture", MODES)
         self.entry("aliases", "Extra names")
@@ -135,7 +139,7 @@ class SettingsView(ctk.CTkFrame):
         )
         if not app.demo:
             get_startup(app, self.startup_ready)
-        self.toggle("tray", "Minimize and close to system tray")
+        self.toggle("tray", "Show system tray icon")
         self.toggle("topmost", "Always on top")
 
         self.section("Sample data" if app.demo else "Local history")
@@ -190,7 +194,7 @@ class SettingsView(ctk.CTkFrame):
         return r
 
     def note(self, text):
-        wrap = label(self.row(), text, self.p.muted, 12, justify="left", anchor="w", wraplength=306)
+        wrap = label(self.row(), text, self.p.muted, 12, justify="left", anchor="w", wraplength=229)
         wrap.pack(fill="x")
         return wrap
 
@@ -205,7 +209,7 @@ class SettingsView(ctk.CTkFrame):
         label(row, title, p.ink, 13, True).pack(side="left")
         ctk.CTkEntry(
             row,
-            width=185,
+            width=148,
             height=32,
             textvariable=self.variable(key),
             font=font(),
@@ -221,7 +225,7 @@ class SettingsView(ctk.CTkFrame):
         label(row, title, p.ink, 13, True).pack(side="left")
         ctk.CTkOptionMenu(
             row,
-            width=185,
+            width=148,
             height=32,
             values=list(choices),
             font=font(),
@@ -239,7 +243,7 @@ class SettingsView(ctk.CTkFrame):
 
     def toggle(self, key, title):
         p, row = self.p, self.row()
-        label(row, title, p.ink, 13).pack(side="left")
+        label(row, title, p.ink, 13, wraplength=175, justify="left").pack(side="left")
         w = ctk.CTkSwitch(
             row,
             text="",
@@ -280,7 +284,7 @@ class SettingsView(ctk.CTkFrame):
                 parent=self.app,
             )
             return
-        prefs = Preferences(**values)
+        prefs = replace(self.app.prefs, **values)
         days = KEEP[prefs.retention]
         old = KEEP[self.app.prefs.retention]
         if days and (not old or old > days):

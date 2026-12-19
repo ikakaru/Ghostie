@@ -29,4 +29,12 @@ elif getattr(sys, "frozen", False):
 else:
     HOME = ROOT
 DATA = HOME / "data"
+# A local source checkout can share the registered app's per-user history.
+family_file = ROOT / "data" / "package-family.txt"
+if not PACKAGE_FAMILY and not getattr(sys, "frozen", False) and family_file.exists():
+    family = family_file.read_text(encoding="utf-8").strip()
+    if family.startswith("Ghostie.LittleGhost_") and Path(family).name == family:
+        shared = LOCAL / "Packages" / family / "LocalState" / "data"
+        if (shared / "mentions.db").is_file():
+            DATA = shared
 EXPORTS = Path.home() / "Documents" if PACKAGE_FAMILY else HOME / "exports"
