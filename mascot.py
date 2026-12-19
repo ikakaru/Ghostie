@@ -1,0 +1,84 @@
+"""Ghostie's expressions and the hand-drawn decorations around the mascot."""
+
+import math
+import time
+
+import customtkinter as ctk
+from PIL import Image, ImageDraw
+
+from utils import asset, picture, symbol
+
+MESSAGES = {
+    "awake": "Ghostie is awakey! ♡",
+    "sleep": "Ghostie is sleepy...",
+    "ping": "Caught a little ping!",
+    "empty": "No pings yet. It's peaceful here.",
+    "error": "Oh no! Ghostie needs a little help.",
+    "tray": "I'll keep watching your pings!",
+}
+
+
+def confetti(p):
+    im = Image.new("RGBA", (480, 460))
+    draw = ImageDraw.Draw(im)
+    draw.ellipse((106, 398, 373, 427), fill=p.line)
+
+    def star(x, y, size):
+        pts = []
+        for i in range(8):
+            a = math.pi * i / 4
+            r = size if i % 2 == 0 else size * 0.37
+            pts.append((x + r * math.cos(a), y + 1.14 * r * math.sin(a)))
+        draw.polygon(pts, "#FFE28D", outline="#DD9952", width=4)
+
+    star(68, 108, 28)
+    star(398, 300, 19)
+    star(108, 37, 11)
+    for x, y in [(428, 168), (98, 359), (64, 208)]:
+        draw.ellipse((x - 6, y - 6, x + 6, y + 6), fill="#E995B4")
+    for i in range(5):
+        a = i * math.tau / 5
+        x, y = 53 + 17 * math.cos(a), 299 + 17 * math.sin(a)
+        draw.ellipse((x - 12, y - 12, x + 12, y + 12), "#ED9AB5")
+    draw.ellipse((45, 291, 61, 307), "#FFF3A9")
+    im.alpha_composite(symbol("loved", "#F08DAE").resize((56, 56)).rotate(-18, expand=1), (386, 51))
+    return picture(im, 120, 115)
+
+
+class Mascot(ctk.CTkFrame):
+    def __init__(self, parent, palette, animated):
+        super().__init__(parent, width=120, height=115, fg_color=palette.bg, corner_radius=0)
+        self.animated, self.expression = animated, "awake"
+        self.start = time.monotonic()
+        self.back = ctk.CTkLabel(self, text="", image=confetti(palette), width=120, height=115)
+        self.back.place(x=0, y=0)
+        self.face = ctk.CTkLabel(self, text="", width=80, height=80)
+        self.showing = None
+        self._render()
+        if animated:
+            self.after(90, self._tick)
+
+    def set(self, state):
+        if self.expression != state:
+            self.expression = state
+            self.start = time.monotonic()
+            self._render()
+
+    def _render(self):
+        t = time.monotonic() - self.start if self.animated else 0
+        amplitude = 5 if self.expression == "ping" else 3
+        y = 15 + round(amplitude * math.sin(t * (8 if self.expression == "ping" else 2.3)))
+        face = self.expression
+        if face == "awake" and t % 4.8 > 4.58:
+            face = "blink"
+        if self.showing != (face, y):
+            if not self.showing or self.showing[0] != face:
+                self.face.configure(image=asset("mascot/" + face, 80))
+            self.face.place(x=20, y=y)
+            self.showing = (face, y)
+
+    def _tick(self):
+        visible = self.winfo_viewable()
+        if visible:
+            self._render()
+        self.after(90 if visible else 600, self._tick)

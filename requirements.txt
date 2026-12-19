@@ -1,0 +1,12 @@
+customtkinter==5.2.2
+darkdetect==0.8.0
+Pillow==12.2.0
+pystray==0.19.5
+six==1.17.0
+pyinstaller==6.20.0
+winrt-runtime==3.2.1
+winrt-Windows.Foundation==3.2.1
+winrt-Windows.Foundation.Collections==3.2.1
+winrt-Windows.ApplicationModel==3.2.1
+winrt-Windows.UI.Notifications==3.2.1
+winrt-Windows.UI.Notifications.Management==3.2.1
