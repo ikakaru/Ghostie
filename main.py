@@ -69,6 +69,9 @@ class Ghostie(ctk.CTk):
         self.iconbitmap(str(ASSETS / "icons/ghostie.ico"))
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.overrideredirect(True)
+        if sys.platform == "win32":
+            # Keep Tk's own style state in sync when it reapplies alpha or pinning.
+            self.attributes("-toolwindow", True)
         self.geometry("300x340")
         self.minsize(300, 340)
         self.maxsize(300, 340)
@@ -218,15 +221,25 @@ class Ghostie(ctk.CTk):
             self.edge = WindowEdge(w.HWND(ctypes.windll.user32.GetParent(self.winfo_id())))
         self.edge.sync(self.p.bg)
 
-    def draggable(self, *parts):
+    def draggable(self, *parts, on_click=None):
         def begin(event):
+            self.drag_start = event.x_root, event.y_root
+            self.drag_moved = False
             self.offset = event.x_root - self.winfo_x(), event.y_root - self.winfo_y()
 
         def move(event):
+            if on_click and not self.drag_moved:
+                start_x, start_y = self.drag_start
+                if max(abs(event.x_root - start_x), abs(event.y_root - start_y)) < 5:
+                    return
+            self.drag_moved = True
             x, y = event.x_root - self.offset[0], event.y_root - self.offset[1]
             self.tk.call("wm", "geometry", self._w, f"+{x}+{y}")
 
         def end(_):
+            if on_click and not self.drag_moved:
+                on_click()
+                return
             self.prefs = replace(self.prefs, left=self.winfo_x(), top=self.winfo_y())
             self.prefs.save(self.pref_path)
 
@@ -469,6 +482,8 @@ class Ghostie(ctk.CTk):
         if above != hwnd and desktop == user.GetForegroundWindow():
             # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
             user.SetWindowPos(hwnd, above, 0, 0, 0, 0, 0x213)
+            if self.edge:
+                self.edge.follow_desktop(desktop)
 
     def dispatch(self):
         ping = False

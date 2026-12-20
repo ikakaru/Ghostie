@@ -2,11 +2,42 @@
 
 import math
 import time
+from functools import lru_cache
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw
 
-from utils import asset, picture, symbol
+from utils import _asset_pixels, asset, picture, symbol
+
+OUTFITS = ("Classic", "Tiny Headset", "Rainy-Day Bow", "Sleepy Cap")
+
+
+@lru_cache(maxsize=18)
+def outfit_pixels(face, outfit):
+    image = _asset_pixels("mascot/" + face).copy()
+    draw = ImageDraw.Draw(image)
+    ink = "#654653"
+    if outfit == "Tiny Headset":
+        draw.arc((25, 28, 232, 220), 179, 273, fill=ink, width=13)
+        draw.arc((25, 28, 232, 220), 179, 273, fill="#CFBAF5", width=6)
+        for x in (21, 201):
+            draw.rounded_rectangle((x, 110, x + 32, 164), 12, "#CFBAF5", ink, 6)
+        draw.line([(36, 157), (43, 174), (67, 177)], fill=ink, width=5)
+        draw.ellipse((62, 171, 77, 182), fill=ink)
+    elif outfit == "Rainy-Day Bow":
+        draw.polygon([(179, 42), (151, 17), (136, 24), (139, 57), (151, 63),
+                      (179, 52), (211, 75), (225, 68), (224, 38), (212, 29)],
+                     fill="#9FDCE6", outline=ink, width=5)
+        draw.ellipse((167, 35, 191, 58), fill="#DBF9FC", outline=ink, width=5)
+        for x, y in ((150, 35), (210, 48), (212, 59)):
+            draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill="#FFFFFF")
+    elif outfit == "Sleepy Cap":
+        draw.polygon([(46, 69), (60, 40), (91, 17), (144, 8), (195, 17), (224, 43),
+                      (225, 64), (199, 45), (181, 49), (163, 70)],
+                     fill="#BCA6E8", outline=ink, width=6)
+        draw.rounded_rectangle((44, 61, 174, 86), 10, "#E7DBFC", ink, 5)
+        draw.ellipse((213, 52, 238, 77), fill="#F6DAA6", outline=ink, width=5)
+    return image
 
 MESSAGES = {
     "awake": "Ghostie is awakey! ♡",
@@ -46,7 +77,7 @@ def confetti(p):
 
 
 class Mascot(ctk.CTkFrame):
-    def __init__(self, parent, palette, animated, *, plain=False):
+    def __init__(self, parent, palette, animated, *, plain=False, outfit="Classic"):
         super().__init__(
             parent,
             width=78 if plain else 120,
@@ -55,6 +86,7 @@ class Mascot(ctk.CTkFrame):
             corner_radius=0,
         )
         self.animated, self.expression = animated, "awake"
+        self.outfit = outfit
         self.start = time.monotonic()
         self.size = 66 if plain else 80
         if not plain:
@@ -72,6 +104,11 @@ class Mascot(ctk.CTkFrame):
             self.start = time.monotonic()
             self._render()
 
+    def set_outfit(self, outfit):
+        self.outfit = outfit
+        self.showing = None
+        self._render()
+
     def _render(self):
         t = time.monotonic() - self.start if self.animated else 0
         amplitude = 5 if self.expression == "ping" else 3
@@ -81,7 +118,12 @@ class Mascot(ctk.CTkFrame):
             face = "blink"
         if self.showing != (face, y):
             if not self.showing or self.showing[0] != face:
-                self.face.configure(image=asset("mascot/" + face, self.size))
+                image = (
+                    asset("mascot/" + face, self.size)
+                    if self.outfit == "Classic"
+                    else picture(outfit_pixels(face, self.outfit), self.size, self.size)
+                )
+                self.face.configure(image=image)
             self.face.place(
                 x=(78 - self.size) // 2 if self.size == 66 else 20,
                 y=y - 9 if self.size == 66 else y,

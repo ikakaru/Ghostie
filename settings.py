@@ -12,6 +12,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from startup import get_startup, set_startup
+from mascot import OUTFITS
 from themes import THEMES
 from utils import Scroll, button, font, icon, label
 
@@ -37,6 +38,7 @@ class Preferences:
     top: int = -100000
     retention: str = "Forever"
     theme: str = "Strawberry Milk"
+    outfit: str = "Classic"
 
     @property
     def tags(self):
@@ -61,7 +63,9 @@ class Preferences:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise ValueError("Invalid settings")
-        allowed = {"source": SOURCES, "mode": MODES, "retention": KEEP, "theme": THEMES}
+        allowed = {
+            "source": SOURCES, "mode": MODES, "retention": KEEP, "theme": THEMES, "outfit": OUTFITS
+        }
         values = {}
         for field in fields(cls):
             v = raw.get(field.name, field.default)
@@ -109,6 +113,7 @@ class SettingsView(ctk.CTkFrame):
         self.section("Make it yours")
         self.entry("name", "Display name")
         self.options("theme", "Theme", THEMES)
+        self.options("outfit", "Mascot outfit", OUTFITS)
         self.toggle("animations", "Animate Ghostie")
         self.toggle("sound", "Play a chime for new pings")
 

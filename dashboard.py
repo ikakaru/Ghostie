@@ -9,8 +9,9 @@ import zlib
 import tkinter as tk
 
 import customtkinter as ctk
+from PIL import Image, ImageTk
 
-from mascot import Mascot
+from mascot import Mascot, OUTFITS, outfit_pixels
 from utils import Scroll, asset, button, font, icon, label, wordmark
 
 PAGE = 15
@@ -185,7 +186,7 @@ class Dashboard(ctk.CTkFrame):
             self.add_btn.place(x=137, y=8)
         hero = ctk.CTkFrame(self, fg_color="transparent", height=76)
         hero.pack(fill="x")
-        self.ghost = Mascot(hero, p, app.prefs.animations, plain=True)
+        self.ghost = Mascot(hero, p, app.prefs.animations, plain=True, outfit=app.prefs.outfit)
         self.ghost.place(x=14, y=0)
         bubble = ctk.CTkFrame(hero, fg_color=p.card, corner_radius=15, width=183, height=54)
         bubble.place(x=100, y=11)
@@ -201,7 +202,41 @@ class Dashboard(ctk.CTkFrame):
         self.status.bind(
             "<Button-1>", lambda _: app.help_access() if app.state_name() == "error" else None
         )
-        app.draggable(bar, brand, hero, self.ghost, self.ghost.face, bubble, self.hello)
+        app.draggable(bar, brand, hero, bubble, self.hello)
+        app.draggable(self.ghost, self.ghost.face, on_click=self.show_outfits)
+
+    def show_outfits(self):
+        if not hasattr(self, "outfit_menu"):
+            p = self.p
+            self.outfit_choice = tk.StringVar(self, self.app.prefs.outfit)
+            self.outfit_menu = tk.Menu(
+                self, tearoff=False, bg=p.card, fg=p.ink, activebackground=p.hover,
+                activeforeground=p.ink, font=font(11), borderwidth=1, relief="solid",
+            )
+            self.outfit_previews = []
+            for outfit in OUTFITS:
+                pixels = outfit_pixels("awake", outfit).resize((25, 25), Image.Resampling.LANCZOS)
+                preview = ImageTk.PhotoImage(pixels, master=self)
+                self.outfit_previews.append(preview)
+                self.outfit_menu.add_radiobutton(
+                    label=outfit, image=preview, compound="left",
+                    variable=self.outfit_choice, value=outfit,
+                    command=lambda choice=outfit: self.choose_outfit(choice),
+                )
+        menu = self.outfit_menu
+        menu.update_idletasks()
+        width = menu.winfo_reqwidth()
+        left = self.app.winfo_rootx() - width - 8
+        # Let Tk clamp the menu to the current display if there is no room.
+        if left < self.app.winfo_vrootx():
+            left = self.app.winfo_rootx() + self.app.winfo_width() + 8
+        menu.tk_popup(left, self.ghost.winfo_rooty())
+
+    def choose_outfit(self, outfit):
+        prefs = replace(self.app.prefs, outfit=outfit)
+        prefs.save(self.app.pref_path)
+        self.app.prefs = prefs
+        self.ghost.set_outfit(outfit)
 
     def toggle_pin(self):
         prefs = replace(self.app.prefs, topmost=not self.app.prefs.topmost)
@@ -276,6 +311,12 @@ class Dashboard(ctk.CTkFrame):
             tip="favorites",
         )
         self.star.pack(side="right", padx=(5, 0))
+        self.read_all = button(
+            row, p, "mark all read", self.mark_all_read, width=84, height=27,
+            size=11, color=p.strong, text_color_disabled=p.muted,
+            tip="Mark every saved ping as read, including hidden results",
+        )
+        self.read_all.pack(side="right", padx=(4, 0))
         search = ctk.CTkFrame(row, fg_color=p.card, corner_radius=12)
         search.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(search, text="", image=icon("search", p.muted, 14), width=15, height=28).pack(
@@ -289,7 +330,7 @@ class Dashboard(ctk.CTkFrame):
             placeholder_text_color=p.muted,
             border_width=0,
             height=24,
-            width=120,
+            width=84,
             font=font(12),
         )
         self.reset_btn = button(
@@ -301,6 +342,12 @@ class Dashboard(ctk.CTkFrame):
             self.reset_btn.pack(side="right", padx=(0, 3))
         for event in ("<KeyRelease>", "<<Paste>>", "<<Cut>>"):
             self.entry.bind(event, self.queue_search)
+
+    def mark_all_read(self):
+        count = self.app.db.mark_all_read()
+        self.refresh()
+        if count:
+            self.app.notice("all caught up! ♡")
 
     def open_detail(self, record):
         if self.detail:
@@ -394,6 +441,7 @@ class Dashboard(ctk.CTkFrame):
     def update_counts(self):
         stats = self.app.db.stats()
         self.total = stats[0]
+        self.read_all.configure(state="normal" if stats[2] else "disabled")
         for label_widget, count in zip(self.numbers, stats):
             label_widget.configure(
                 text=" " + str(count), font=font(16 if count < 1000 else 12, True)

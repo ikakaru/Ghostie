@@ -168,6 +168,26 @@ class GhostieTests(unittest.TestCase):
         self.monitor.assert_not_called()
         self.assertFalse((self.data / "mentions.db").exists())
 
+    def test_mark_all_read(self):
+        view = self.open()
+        db = self.app.db
+        for i in range(20):
+            db.insert(main.example(500 + i, "Test", i))
+        before = db.stats()
+        self.assertGreater(before[2], 15)
+        view.filter("Unread")
+        view.entry.insert(0, "Mika")
+        view.do_search()
+        view.read_all.invoke()
+        self.assertEqual(db.stats(), (*before[:2], 0))
+        self.assertFalse(view.cards)
+        self.assertEqual((view.tab, view.entry.get()), ("Unread", "Mika"))
+        self.assertEqual(view.read_all.cget("state"), "disabled")
+        view.reset()
+        view.add_btn.invoke()
+        self.assertEqual(db.stats()[2], 1)
+        self.assertEqual(view.read_all.cget("state"), "normal")
+
     def test_corner_layer(self):
         import ctypes as c
         from ctypes import wintypes as w
@@ -189,9 +209,27 @@ class GhostieTests(unittest.TestCase):
         self.assertEqual(*bounds)
         edge.hide()
         self.assertFalse(user.IsWindowVisible(edge.edge))
+        # These points are inside the expanded corners but outside the old
+        # circular clip. They must stay visible without the smoothing layer.
+        from window_edge import gdi
+
+        region = w.HANDLE(gdi.CreateRectRgn(0, 0, 0, 0))
+        try:
+            self.assertTrue(user.GetWindowRgn(edge.owner, region))
+            width, height, _ = edge.key
+            x, y = round(width * 0.08), round(height * 0.009)
+            for px in (x, width - 1 - x):
+                for py in (y, height - 1 - y):
+                    self.assertTrue(gdi.PtInRegion(region, px, py))
+            self.assertFalse(gdi.PtInRegion(region, 0, 0))
+        finally:
+            gdi.DeleteObject(region)
         self.app.restore()
         self.pump()
         self.assertTrue(user.IsWindowVisible(edge.edge))
+        self.app.attributes("-alpha", 1.0)
+        self.pump()
+        self.assertEqual(user.GetWindowLongW(edge.owner, -20) & 0x40080, 0x80)
 
     def test_drag_pin_and_restore(self):
         app = self.app

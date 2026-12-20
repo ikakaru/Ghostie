@@ -142,6 +142,9 @@ class Database:
     def set_read(self, id: int, value: bool) -> None:
         self._write("UPDATE mentions SET is_read=? WHERE id=?", (value, id))
 
+    def mark_all_read(self) -> int:
+        return self._write("UPDATE mentions SET is_read=1 WHERE is_read=0")
+
     def set_favorite(self, id: int, value: bool) -> None:
         self._write("UPDATE mentions SET favorite=? WHERE id=?", (value, id))
 
